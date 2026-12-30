@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { ensureMediaFolder } from "@/lib/drive/client";
 import { discardFiles, mediaLabel, storeFile, type StoredFile } from "@/lib/media/store";
 import { DRIVE_BUCKET, mediaUrl } from "@/lib/media/url";
 
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
   let stored: StoredFile;
   try {
     stored = await storeFile({
-      folder: "Voice notes", label: mediaLabel("Broadcast"), ext, mimeType: file.type, bytes,
+      folderId: await ensureMediaFolder("Voice notes"), label: mediaLabel("Broadcast"), ext, mimeType: file.type, bytes,
     });
   } catch (err) {
     console.error("Drive upload failed", err);

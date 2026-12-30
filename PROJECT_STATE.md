@@ -1,6 +1,14 @@
 # PROJECT_STATE.md
 (Updated: 2026-12-30 — egress outage; files move to Google Drive)
 
+### Project folders in Google Drive (2026-12-30)
+- Project uploads go to `Projects Media/<project>/Site Images` or `.../Drawings`, named `<person> - <project>.<ext>`
+  (`lib/media/projectFolder.ts`). Folders carry hidden `appProperties` (`projectId`, `kind`) and are found by those, so
+  renaming or moving them in Drive is safe. Projects sharing a name become `Name (2)`. The linked project folder
+  (`drive_folder_url`) is no longer used for uploads.
+- PDFs can be attached to project updates and always go to Drawings. Uploads are limited to 4.4 MB (Vercel's 4.5 MB cap).
+- `ArchitectOS Media` holds chat files, voice notes and the compressed copies the app displays. Do not delete it.
+
 ### Egress outage: all files move to Google Drive (2026-12-30)
 - **Outage:** Supabase project `zwitlufnifkxpzwfpaty` answers `402 exceed_egress_quota` (free plan, 5 GB). Same
   cause as 2026-11-23: every page view minted a new signed URL, so photos were downloaded again each time
@@ -10,7 +18,7 @@
   `scripts/migrate.ts` only once it is wanted). `hsgetpednslqecfcnlyz` is paused.
 - **Now:** site images, chat files and voice notes upload to Drive (`lib/media/store.ts`, `lib/drive/client.ts`)
   and are served by `/api/media/drive/…` (`lib/media/url.ts`): signed URL, one week of CDN cache, no Supabase
-  call. The app makes its own `ArchitectOS Media/<project>` folders; a project's linked folder is tried first.
+  call. Folder layout: see above.
 - **Removed:** `lib/drive/sync.ts`, the Drive retry route and button, and the prune that deleted `media_assets`
   rows beyond the 15 newest per kind.
 - `PresenceCard` made about 82% of all REST requests. It now polls every 5 minutes instead of 2, and only in the

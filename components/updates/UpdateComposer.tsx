@@ -1,10 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { uploadSizeError } from "@/lib/images/compress";
+import { PdfTile } from "./PdfTile";
 
 type PendingImage = {
   localId: string;
   previewUrl: string;
+  isPdf: boolean;
   assetId: string | null;
   uploading: boolean;
   error: string | null;
@@ -40,7 +43,13 @@ export function UpdateComposer({ projectId, onPosted, compact = false, green = f
   const uploadFile = async (file: File) => {
     const localId = crypto.randomUUID();
     const previewUrl = URL.createObjectURL(file);
-    setImages((prev) => [...prev, { localId, previewUrl, assetId: null, uploading: true, error: null }]);
+    const isPdf = file.type === "application/pdf";
+    const tooBig = uploadSizeError(file);
+    setImages((prev) => [...prev, { localId, previewUrl, isPdf, assetId: null, uploading: !tooBig, error: tooBig }]);
+    if (tooBig) {
+      setError(tooBig);
+      return;
+    }
 
     const fd = new FormData();
     fd.append("file", file);
@@ -79,14 +88,14 @@ export function UpdateComposer({ projectId, onPosted, compact = false, green = f
   const post = async () => {
     const assetIds = images.filter((i) => i.assetId).map((i) => i.assetId as string);
     if (images.some((i) => i.uploading)) {
-      setError("Wait for photos to finish uploading.");
+      setError("Wait for the files to finish uploading.");
       return;
     }
     if (!body.trim() && assetIds.length === 0) {
       setError(
         images.some((i) => i.error)
           ? "Photo upload failed — remove the failed photo or retry, or add a note."
-          : "Add a note or at least one photo."
+          : "Add a note, a photo or a PDF."
       );
       return;
     }
@@ -215,19 +224,21 @@ export function UpdateComposer({ projectId, onPosted, compact = false, green = f
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {images.map((img) => (
             <div key={img.localId} style={{ position: "relative", width: thumb, height: thumb }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={img.previewUrl}
-                alt="upload preview"
-                style={{
-                  width: thumb,
-                  height: thumb,
-                  objectFit: "cover",
-                  borderRadius: 10,
-                  opacity: img.uploading || img.error ? 0.5 : 1,
-                  border: img.error ? "1px solid var(--color-rust)" : "1px solid var(--color-line)",
-                }}
-              />
+              {img.isPdf ? <PdfTile size={thumb} /> : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={img.previewUrl}
+                  alt="upload preview"
+                  style={{
+                    width: thumb,
+                    height: thumb,
+                    objectFit: "cover",
+                    borderRadius: 10,
+                    opacity: img.uploading || img.error ? 0.5 : 1,
+                    border: img.error ? "1px solid var(--color-rust)" : "1px solid var(--color-line)",
+                  }}
+                />
+              )}
               {img.uploading && (
                 <div
                   style={{
@@ -295,7 +306,7 @@ export function UpdateComposer({ projectId, onPosted, compact = false, green = f
         <input
           ref={fileRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf"
           multiple
           onChange={(e) => onFiles(e.target.files)}
           style={{ display: "none" }}
@@ -315,7 +326,7 @@ export function UpdateComposer({ projectId, onPosted, compact = false, green = f
             opacity: images.length >= 10 ? 0.5 : 1,
           }}
         >
-          + Photo
+          + Photo / PDF
         </button>
         <button
           onClick={post}

@@ -71,27 +71,6 @@ function getDrive(): drive_v3.Drive {
   return cached;
 }
 
-/**
- * Extract a Drive folder ID from a pasted folder URL or a bare ID.
- * Handles /folders/<id>, ?id=<id>, and plain IDs. Returns null if none found.
- */
-export function extractFolderId(urlOrId: string | null | undefined): string | null {
-  if (!urlOrId) return null;
-  const value = urlOrId.trim();
-  if (!value) return null;
-
-  const folders = value.match(/\/folders\/([A-Za-z0-9_-]+)/);
-  if (folders) return folders[1];
-
-  const idParam = value.match(/[?&]id=([A-Za-z0-9_-]+)/);
-  if (idParam) return idParam[1];
-
-  // Bare ID (no slashes, no query) — Drive IDs are URL-safe base64-ish.
-  if (/^[A-Za-z0-9_-]{10,}$/.test(value)) return value;
-
-  return null;
-}
-
 interface UploadArgs {
   folderId: string;
   name: string;
@@ -131,7 +110,7 @@ export async function deleteFromDrive(fileId: string): Promise<void> {
   await getDrive().files.delete({ fileId, supportsAllDrives: true });
 }
 
-// The app's own folder tree. The drive.file scope only shows files the app
+// Chat files, voice notes and the compressed copies the app displays. The drive.file scope only shows files the app
 // created, so this lookup can never match an unrelated folder of the account.
 const MEDIA_ROOT = "ArchitectOS Media";
 const folderIds = new Map<string, Promise<string>>();
@@ -148,12 +127,32 @@ async function findOrCreateFolder(name: string, parent: string): Promise<string>
   const existing = found.data.files?.[0]?.id;
   if (existing) return existing;
 
-  const created = await drive.files.create({
-    requestBody: { name, parents: [parent], mimeType: "application/vnd.google-apps.folder" },
+  return createFolder(name, parent);
+}
+
+export async function createFolder(
+  name: string,
+  parent: string,
+  appProperties?: Record<string, string>,
+): Promise<string> {
+  const created = await getDrive().files.create({
+    requestBody: { name, parents: [parent], mimeType: "application/vnd.google-apps.folder", appProperties },
     fields: "id",
   });
   if (!created.data.id) throw new Error("Drive folder creation returned no ID");
   return created.data.id;
+}
+
+/** Folders tagged with this project ID, by kind. The oldest wins if there are several. */
+export async function foldersOfProject(projectId: string): Promise<Record<string, string | undefined>> {
+  const { data } = await getDrive().files.list({
+    q: `appProperties has { key='projectId' and value='${projectId}' } and trashed = false`,
+    fields: "files(id,appProperties)",
+    orderBy: "createdTime",
+  });
+  const byKind: Record<string, string | undefined> = {};
+  for (const f of data.files ?? []) byKind[f.appProperties!.kind] ??= f.id!;
+  return byKind;
 }
 
 function cachedFolder(key: string, make: () => Promise<string>): Promise<string> {
@@ -166,9 +165,12 @@ function cachedFolder(key: string, make: () => Promise<string>): Promise<string>
   return id;
 }
 
+/** ID of a top-level folder in My Drive, created on first use. */
+function ensureRootFolder(name: string): Promise<string> {
+  return cachedFolder(name, () => findOrCreateFolder(name, "root"));
+}
+
 /** ID of "ArchitectOS Media/<name>", created on first use. */
 export function ensureMediaFolder(name: string): Promise<string> {
-  return cachedFolder(`/${name}`, async () =>
-    findOrCreateFolder(name, await cachedFolder("", () => findOrCreateFolder(MEDIA_ROOT, "root"))),
-  );
+  return cachedFolder(`/${name}`, async () => findOrCreateFolder(name, await ensureRootFolder(MEDIA_ROOT)));
 }

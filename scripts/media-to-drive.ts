@@ -13,7 +13,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse } from "dotenv";
 import { Pool } from "pg";
-import { mediaLabel, storeFile, storeWebp, discardFiles, type StoredFile } from "../lib/media/store";
+import { ensureMediaFolder } from "../lib/drive/client";
+import { projectFolder } from "../lib/media/projectFolder";
+import { projectFileName, storeFile, storeWebp, discardFiles, type StoredFile } from "../lib/media/store";
 
 const CACHE = path.join(__dirname, "..", "backups", "media");
 const arg = (name: string) => {
@@ -45,7 +47,7 @@ async function load(bucket: string, file: string): Promise<Buffer> {
 interface Row {
   tbl: "media_assets" | "chat_attachments";
   id: string; bucket: string; storage_path: string; webp_path: string | null;
-  folder: string; label: string; linked: string | null;
+  project_id: string | null; kind: string | null; project: string; person: string; day: string;
 }
 
 // audit_log keeps only the newest 100 rows per tenant (075), so auditing every
@@ -81,12 +83,12 @@ async function repoint(db: Pool, r: Row, original: StoredFile, webp: StoredFile 
 async function main() {
   const db = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 4 });
   const { rows } = await db.query<Row>(
-    `select 'media_assets' tbl, m.id, m.bucket, m.storage_path, m.webp_path, p.name folder,
-            to_char(m.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24-MI') label, p.drive_folder_url linked
-       from media_assets m join projects p on p.id = m.project_id where m.bucket <> 'drive'
+    `select 'media_assets' tbl, m.id, m.bucket, m.storage_path, m.webp_path, m.project_id, m.kind, p.name project,
+            u.full_name person, to_char(m.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24-MI') as day
+       from media_assets m join projects p on p.id = m.project_id join users u on u.id = m.uploaded_by where m.bucket <> 'drive'
      union all
-     select 'chat_attachments', id, bucket, storage_path, webp_path, 'Chat',
-            to_char(created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24-MI'), null
+     select 'chat_attachments', id, bucket, storage_path, webp_path, null, null, 'Chat', '',
+            to_char(created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24-MI')
        from chat_attachments where bucket <> 'drive'
      limit $1`, [limit]);
   console.log(`${rows.length} rows to move`);
@@ -101,10 +103,13 @@ async function main() {
         const bytes = await load(r.bucket, r.storage_path);
         const ext = r.storage_path.split(".").pop()!.toLowerCase();
         const mimeType = MIME[ext] ?? "application/octet-stream";
-        const base = { folder: r.folder, label: `${mediaLabel(r.folder).split(" — ")[0]} — ${r.label}` };
-        const original = await storeFile({ ...base, linkedFolder: r.linked, ext, mimeType, bytes });
+        const label = r.project_id ? projectFileName(r.person, r.project) : `Chat — ${r.day}`;
+        const folderId = r.project_id
+          ? await projectFolder(r.project_id, r.kind === "site_image" ? "site_image" : "drawing")
+          : await ensureMediaFolder("Chat");
+        const original = await storeFile({ folderId, label, ext, mimeType, bytes });
         files.push(original);
-        const webp = mimeType.startsWith("image/") ? await storeWebp({ ...base, bytes }) : null;
+        const webp = mimeType.startsWith("image/") ? await storeWebp(r.project, label, bytes) : null;
         files.push(webp);
         await repoint(db, r, original, webp);
         if (++moved % 25 === 0) console.log(`${moved}/${rows.length}`);

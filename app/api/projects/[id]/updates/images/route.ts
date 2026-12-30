@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { discardFiles, mediaLabel, storeFile, storeWebp, type StoredFile } from "@/lib/media/store";
+import { discardFiles, projectFileName, storeFile, storeWebp, type StoredFile } from "@/lib/media/store";
+import { projectFolder } from "@/lib/media/projectFolder";
 import { DRIVE_BUCKET } from "@/lib/media/url";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const EXT: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
-  "image/heic": "heic", "image/heif": "heif",
+  "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf",
 };
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// Uploads a site image to Google Drive and creates a media_assets row.
+// Uploads a photo or PDF to the project's Google Drive folder and creates a media_assets row.
 // Used by Team Members and Site Engineers when posting an update with photos.
 export async function POST(req: NextRequest, { params }: Ctx) {
   const { id: project_id } = await params;
@@ -31,8 +31,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "No file" }, { status: 400 });
-  if (file.size > MAX_BYTES) return NextResponse.json({ error: "Image exceeds 10 MB" }, { status: 400 });
-  if (!ALLOWED.has(file.type)) return NextResponse.json({ error: "Unsupported image type" }, { status: 400 });
+  if (file.size > MAX_BYTES) return NextResponse.json({ error: "File exceeds 10 MB" }, { status: 400 });
+  const ext = EXT[file.type];
+  if (!ext) return NextResponse.json({ error: "Unsupported file type. Use a photo or a PDF." }, { status: 400 });
 
   const service = createServiceClient();
 
@@ -45,36 +46,35 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     .maybeSingle();
   if (!assignment) return NextResponse.json({ error: "Forbidden — project is not assigned to you" }, { status: 403 });
 
-  // Site engineers post site images; team members post drawings.
+  // Site engineers post site images; team members post drawings. A PDF is
+  // always a drawing.
   const { data: profile } = await service
     .from("users")
-    .select("role")
+    .select("role, full_name")
     .eq("id", user.id)
     .single();
-  const kind = profile?.role === "site_engineer" ? "site_image" : "drawing";
+  const kind = profile?.role === "site_engineer" && ext !== "pdf" ? "site_image" : "drawing";
 
-  const ext = EXT[file.type] ?? "jpg";
   const bytes = new Uint8Array(await file.arrayBuffer());
 
   const { data: project } = await service
     .from("projects")
-    .select("name, drive_folder_url")
+    .select("name")
     .eq("id", project_id)
     .single();
-  const folder = project?.name ?? "Project";
-  const label = mediaLabel(folder, kind === "site_image" ? "Site Engineer" : "Team Member");
+  const projectName = project?.name ?? "Project";
+  const label = projectFileName(profile?.full_name ?? "", projectName);
 
   // The original is the archive copy; the webp is what phones download.
   let original: StoredFile;
   let webp: StoredFile | null;
   try {
-    original = await storeFile({
-      folder, linkedFolder: project?.drive_folder_url, label, ext, mimeType: file.type, bytes,
-    });
-    webp = await storeWebp({ folder, label, bytes });
+    const folderId = await projectFolder(project_id, kind);
+    original = await storeFile({ folderId, label, ext, mimeType: file.type, bytes });
+    webp = ext === "pdf" ? null : await storeWebp(projectName, label, bytes);
   } catch (err) {
     console.error("Drive upload failed", err);
-    return NextResponse.json({ error: "Could not save the image to Google Drive" }, { status: 502 });
+    return NextResponse.json({ error: "Could not save the file to Google Drive" }, { status: 502 });
   }
 
   const { data, error } = await service

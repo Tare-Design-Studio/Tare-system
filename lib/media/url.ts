@@ -33,3 +33,8 @@ export function verifyMedia(bucket: string, path: string, exp: number, sig: stri
   const got = Buffer.from(sig);
   return expected.length === got.length && timingSafeEqual(expected, got);
 }
+
+/** A PDF has no picture to show, so screens draw a tile for it instead. */
+export function isPdf(path: string): boolean {
+  return path.toLowerCase().endsWith(".pdf");
+}

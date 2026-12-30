@@ -2,7 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { mediaUrl } from "@/lib/media/url";
+import { isPdf, mediaUrl } from "@/lib/media/url";
+import { PdfTile } from "@/components/updates/PdfTile";
 import { serverNowMs } from "@/lib/serverNow";
 import { Chip } from "@/components/atoms";
 import EditProjectModal from "./EditProjectModal";
@@ -240,6 +241,7 @@ export default async function ProjectDetailPage({ params }: Ctx) {
       const images = assets.map((a) => ({
         id: a.id,
         url: mediaUrl(a.bucket, a.webp_path ?? a.storage_path),
+        is_pdf: isPdf(a.storage_path),
         drive_sync_status: a.drive_sync_status,
       }));
       const { media_assets, ...rest } = u;
@@ -279,7 +281,11 @@ export default async function ProjectDetailPage({ params }: Ctx) {
     mediaAssets
       .filter((m) => m.kind === kind)
       .slice(0, 8)
-      .map((m) => ({ id: m.id as string, url: mediaUrl(m.bucket, m.webp_path ?? m.storage_path) }));
+      .map((m) => ({
+        id: m.id as string,
+        url: mediaUrl(m.bucket, m.webp_path ?? m.storage_path),
+        is_pdf: isPdf(m.storage_path),
+      }));
   const siteImages = signMedia("site_image");
   const drawingImages = signMedia("drawing");
   const siteImageCount = mediaAssets.filter((m) => m.kind === "site_image").length;
@@ -620,8 +626,10 @@ export default async function ProjectDetailPage({ params }: Ctx) {
                   <div className={styles.imageGrid} style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
                     {group.images.filter(im => im.url).map(im => (
                       <a key={im.id} href={im.url ?? "#"} target="_blank" rel="noopener noreferrer" style={{ display: "block", aspectRatio: "1/1", borderRadius: 8, overflow: "hidden", border: "1px solid var(--color-line)" }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={im.url ?? ""} alt={group.label} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        {im.is_pdf ? <PdfTile /> : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={im.url ?? ""} alt={group.label} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        )}
                       </a>
                     ))}
                   </div>

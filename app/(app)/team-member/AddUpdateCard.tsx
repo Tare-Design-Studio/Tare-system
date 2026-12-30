@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { compressToWebp, MAX_UPDATE_IMAGES } from "@/lib/images/compress";
+import { PdfTile } from "@/components/updates/PdfTile";
+import { compressToWebp, MAX_UPDATE_IMAGES, uploadSizeError } from "@/lib/images/compress";
 
 type Project = {
   id: string;
@@ -47,7 +48,11 @@ export default function AddUpdateCard({ projects }: { projects: Project[] }) {
     if (room <= 0) return;
 
     const picked = Array.from(files).slice(0, room);
-    const compressed = await Promise.all(picked.map(compressToWebp));
+    const compressed = (await Promise.all(picked.map(compressToWebp))).filter((file) => {
+      const tooBig = uploadSizeError(file);
+      if (tooBig) setMessage(tooBig);
+      return !tooBig;
+    });
     setImages((prev) => [
       ...prev,
       ...compressed.map((file) => ({ file, preview: URL.createObjectURL(file) })),
@@ -152,12 +157,14 @@ export default function AddUpdateCard({ projects }: { projects: Project[] }) {
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {images.map((img, i) => (
             <div key={img.preview} style={{ position: "relative", width: 56, height: 56 }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={img.preview}
-                alt=""
-                style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 10, border: "1px solid var(--color-line)" }}
-              />
+              {img.file.type === "application/pdf" ? <PdfTile size={56} /> : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={img.preview}
+                  alt=""
+                  style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 10, border: "1px solid var(--color-line)" }}
+                />
+              )}
               <button
                 type="button"
                 onClick={() => removeImage(i)}
@@ -176,8 +183,8 @@ export default function AddUpdateCard({ projects }: { projects: Project[] }) {
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              aria-label="Add image"
-              title="Add image"
+              aria-label="Add image or PDF"
+              title="Add image or PDF"
               style={{
                 width: 56, height: 56, borderRadius: 10, cursor: "pointer",
                 border: "1px dashed var(--color-line)", background: "transparent",
@@ -191,7 +198,7 @@ export default function AddUpdateCard({ projects }: { projects: Project[] }) {
           <input
             ref={fileRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             multiple
             onChange={(e) => pickImages(e.target.files)}
             style={{ display: "none" }}

@@ -8,6 +8,14 @@
 
 export const MAX_UPDATE_IMAGES = 3;
 
+// Vercel rejects request bodies over 4.5 MB before our code runs, with a reply
+// that is not JSON. Checking first gives a message people can act on.
+const MAX_UPLOAD_BYTES = 4.4 * 1024 * 1024;
+
+export function uploadSizeError(file: File): string | null {
+  return file.size > MAX_UPLOAD_BYTES ? "File is too big. The limit is 4.4 MB." : null;
+}
+
 // 2048px long edge and quality 0.9: high enough that pinch-zooming a drawing or
 // a site detail still reads. Lower settings blur exactly the fine lines these
 // photos exist to show.

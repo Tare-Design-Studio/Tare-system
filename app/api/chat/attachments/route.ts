@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { ensureMediaFolder } from "@/lib/drive/client";
 import { discardFiles, mediaLabel, storeFile, storeWebp, type StoredFile } from "@/lib/media/store";
 import { DRIVE_BUCKET } from "@/lib/media/url";
 
@@ -109,8 +110,8 @@ export async function POST(req: NextRequest) {
   let webp: StoredFile | null = null;
   try {
     const label = mediaLabel(file.name.replace(/\.[^.]*$/, "") || "Chat file");
-    original = await storeFile({ folder: "Chat", label, ext, mimeType: contentType, bytes });
-    if (kind === "image") webp = await storeWebp({ folder: "Chat", label, bytes });
+    original = await storeFile({ folderId: await ensureMediaFolder("Chat"), label, ext, mimeType: contentType, bytes });
+    if (kind === "image") webp = await storeWebp("Chat", label, bytes);
   } catch (err) {
     console.error("Drive upload failed", err);
     return NextResponse.json({ error: "Could not save the file to Google Drive" }, { status: 502 });

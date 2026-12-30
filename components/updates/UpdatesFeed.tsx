@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { Avatar, ConfirmPopover } from "@/components/atoms";
+import { PdfTile } from "./PdfTile";
 
 export type FeedImage = {
   id: string;
   url: string | null;
+  is_pdf?: boolean;
   drive_sync_status?: string;
 };
 
@@ -38,16 +40,18 @@ export function FeedImageTile({
 }: { img: FeedImage; size?: number }) {
   return (
     <a href={img.url ?? "#"} target="_blank" rel="noreferrer" style={{ position: "relative", display: "block" }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={img.url ?? ""}
-        alt="site update"
-        loading="lazy"
-        style={{
-          width: size, height: size, objectFit: "cover", borderRadius: 10,
-          border: "1px solid var(--color-line)",
-        }}
-      />
+      {img.is_pdf ? <PdfTile size={size} /> : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={img.url ?? ""}
+          alt="site update"
+          loading="lazy"
+          style={{
+            width: size, height: size, objectFit: "cover", borderRadius: 10,
+            border: "1px solid var(--color-line)",
+          }}
+        />
+      )}
     </a>
   );
 }

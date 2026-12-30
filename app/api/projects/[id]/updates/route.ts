@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { mediaUrl } from "@/lib/media/url";
+import { isPdf, mediaUrl } from "@/lib/media/url";
 
 const UpdateSchema = z.object({
   update_type: z.enum(["note", "image", "drawing", "progress", "remark", "material", "expense"]),
@@ -151,6 +151,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const images = assets.map((a) => ({
       id: a.id,
       url: mediaUrl(a.bucket, a.webp_path ?? a.storage_path),
+      is_pdf: isPdf(a.storage_path),
       drive_sync_status: a.drive_sync_status,
     }));
     const { media_assets, ...rest } = u;
