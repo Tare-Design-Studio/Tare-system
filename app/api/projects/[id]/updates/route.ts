@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { mediaUrl } from "@/lib/media/url";
 
 const UpdateSchema = z.object({
   update_type: z.enum(["note", "image", "drawing", "progress", "remark", "material", "expense"]),
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     .from("updates")
     .select(`id, update_type, body, author_role_on_project, created_at, edited_at,
       users:author_id (id, full_name, role),
-      media_assets:media_assets!linked_update_id (id, storage_path, bucket, drive_sync_status)`)
+      media_assets:media_assets!linked_update_id (id, storage_path, webp_path, bucket, drive_sync_status)`)
     .eq("project_id", project_id)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -142,28 +143,20 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     });
   }
 
-  // Sign storage paths so raw keys never reach the browser.
-  // Private buckets have no SELECT policy for the authenticated role — sign with
-  // the service client (project access was already enforced by the updates query).
-  const storageClient = createServiceClient();
-  const updates = await Promise.all(
+  // Signed /api/media URLs (project access was already enforced by the updates query).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const updates = (data ?? []).map((u: any) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (data ?? []).map(async (u: any) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const assets: any[] = u.media_assets ?? [];
-      const images = await Promise.all(
-        assets.map(async (a) => {
-          const { data: signed } = await storageClient.storage
-            .from(a.bucket)
-            .createSignedUrl(a.storage_path, 600);
-          return { id: a.id, url: signed?.signedUrl ?? null, drive_sync_status: a.drive_sync_status };
-        })
-      );
-      const { media_assets, ...rest } = u;
-      void media_assets;
-      return { ...rest, entry_kind: "update" as const, images: images.filter((i) => i.url) };
-    })
-  );
+    const assets: any[] = u.media_assets ?? [];
+    const images = assets.map((a) => ({
+      id: a.id,
+      url: mediaUrl(a.bucket, a.webp_path ?? a.storage_path),
+      drive_sync_status: a.drive_sync_status,
+    }));
+    const { media_assets, ...rest } = u;
+    void media_assets;
+    return { ...rest, entry_kind: "update" as const, images };
+  });
 
   // One stream, newest first. Re-limited after the merge so the response never
   // exceeds the caller's limit now that two sources feed it.

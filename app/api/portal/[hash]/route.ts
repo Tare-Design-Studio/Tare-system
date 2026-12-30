@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { mediaUrl } from '@/lib/media/url'
 import { headers } from 'next/headers'
 
 // Brute-force budget for the public portal: a 16-char hash is the only gate,
@@ -64,22 +65,11 @@ export async function GET(
   type RawImage = { id: string; storage_path: string; bucket: string; kind: string; taken_at: string }
   const payload = data as unknown as { images?: RawImage[] }
 
-  // Sign storage URLs — raw paths never reach the browser
+  // Signed /api/media URLs — raw paths never reach the browser
   if (Array.isArray(payload.images) && payload.images.length > 0) {
-    payload.images = await Promise.all(
-      payload.images.map(async (img) => {
-        if (img.bucket === 'media-customer-public') {
-          const { data: pub } = supabase.storage
-            .from(img.bucket)
-            .getPublicUrl(img.storage_path)
-          return { id: img.id, url: pub.publicUrl, kind: img.kind, taken_at: img.taken_at } as unknown as RawImage
-        }
-        const { data: signed } = await supabase.storage
-          .from(img.bucket)
-          .createSignedUrl(img.storage_path, 600)
-        return { id: img.id, url: signed?.signedUrl ?? null, kind: img.kind, taken_at: img.taken_at } as unknown as RawImage
-      })
-    )
+    payload.images = payload.images.map((img) => (
+      { id: img.id, url: mediaUrl(img.bucket, img.storage_path), kind: img.kind, taken_at: img.taken_at } as unknown as RawImage
+    ))
   }
 
   return NextResponse.json(payload, {

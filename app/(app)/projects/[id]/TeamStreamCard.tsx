@@ -250,7 +250,7 @@ export default function TeamStreamCard({ assignments, updates: initialUpdates, p
                       {(u.images ?? []).filter(img => img.url).length > 0 && (
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: u.body ? 6 : 2 }}>
                           {(u.images ?? []).filter(img => img.url).map(img => (
-                            <FeedImageTile key={img.id} img={img} projectId={projectId} size={72} />
+                            <FeedImageTile key={img.id} img={img} size={72} />
                           ))}
                         </div>
                       )}

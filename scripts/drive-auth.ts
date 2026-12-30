@@ -7,7 +7,8 @@
 //
 // It opens a consent page in your browser; after you approve, it captures the
 // code on a loopback server and prints the long-lived refresh token to add to
-// .env as GOOGLE_OAUTH_REFRESH_TOKEN. Run once — the token does not expire.
+// .env as GOOGLE_OAUTH_REFRESH_TOKEN. Set the OAuth consent screen to
+// "In production" first: a token issued in "Testing" expires after 7 days.
 import "dotenv/config";
 import http from "node:http";
 import { exec } from "node:child_process";

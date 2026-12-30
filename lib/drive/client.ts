@@ -116,3 +116,58 @@ export async function uploadToDriveFolder({
   if (!id) throw new Error("Drive upload returned no file ID");
   return id;
 }
+
+/** Read a file's bytes. Throws with `status` 404 when it is gone. */
+export async function readFromDrive(fileId: string): Promise<Buffer> {
+  const res = await getDrive().files.get(
+    { fileId, alt: "media", supportsAllDrives: true },
+    { responseType: "arraybuffer" },
+  );
+  return Buffer.from(res.data as unknown as ArrayBuffer);
+}
+
+export async function deleteFromDrive(fileId: string): Promise<void> {
+  await getDrive().files.delete({ fileId, supportsAllDrives: true });
+}
+
+// The app's own folder tree. The drive.file scope only shows files the app
+// created, so this lookup can never match an unrelated folder of the account.
+const MEDIA_ROOT = "ArchitectOS Media";
+const folderIds = new Map<string, Promise<string>>();
+
+async function findOrCreateFolder(name: string, parent: string): Promise<string> {
+  const drive = getDrive();
+  const quoted = name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const found = await drive.files.list({
+    q: `name = '${quoted}' and '${parent}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+    fields: "files(id)",
+    orderBy: "createdTime",
+    pageSize: 1,
+  });
+  const existing = found.data.files?.[0]?.id;
+  if (existing) return existing;
+
+  const created = await drive.files.create({
+    requestBody: { name, parents: [parent], mimeType: "application/vnd.google-apps.folder" },
+    fields: "id",
+  });
+  if (!created.data.id) throw new Error("Drive folder creation returned no ID");
+  return created.data.id;
+}
+
+function cachedFolder(key: string, make: () => Promise<string>): Promise<string> {
+  let id = folderIds.get(key);
+  if (!id) {
+    id = make();
+    folderIds.set(key, id);
+    id.catch(() => folderIds.delete(key)); // let the next call retry
+  }
+  return id;
+}
+
+/** ID of "ArchitectOS Media/<name>", created on first use. */
+export function ensureMediaFolder(name: string): Promise<string> {
+  return cachedFolder(`/${name}`, async () =>
+    findOrCreateFolder(name, await cachedFolder("", () => findOrCreateFolder(MEDIA_ROOT, "root"))),
+  );
+}

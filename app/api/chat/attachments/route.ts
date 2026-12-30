@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { discardFiles, mediaLabel, storeFile, storeWebp, type StoredFile } from "@/lib/media/store";
+import { DRIVE_BUCKET } from "@/lib/media/url";
 
-// Chat image upload. Same bucket and same sharp/webp derivative as the project
-// image route, with two deliberate differences:
+// Chat file upload. Same Google Drive storage and webp derivative as the
+// project image route, but always in the app's own "Chat" folder: a phone snap
+// in a DM does not belong in a folder shared with a customer.
 //
-//   * no Drive push — a phone snap in a DM is not project archive material;
-//   * no prunePrivateMedia — it keeps the 15 newest per kind per project and
-//     would silently delete conversation history.
-//
-// That is also why these rows live in chat_attachments rather than
-// media_assets, whose project_id is NOT NULL and so cannot hold a DM image.
+// These rows live in chat_attachments rather than media_assets, whose
+// project_id is NOT NULL and so cannot hold a DM image.
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -86,7 +84,7 @@ export async function POST(req: NextRequest) {
   // Authorization: read the conversation through the caller's own client. RLS
   // returns nothing for a thread they cannot see, so an upload cannot be
   // parked against someone else's DM. This must happen before any storage
-  // write — otherwise a stranger could fill the bucket.
+  // write — otherwise a stranger could fill the Drive.
   const { data: conv } = await supabase
     .from("chat_conversations")
     .select("id, tenant_id")
@@ -98,7 +96,6 @@ export async function POST(req: NextRequest) {
   const tenant_id = (conv as { tenant_id: string }).tenant_id;
 
   const { kind, ext } = resolved;
-  const storage_path = `chat/${conversation_id}/${crypto.randomUUID()}.${ext}`;
   const bytes = new Uint8Array(await file.arrayBuffer());
 
   // file.type can be "" for a DWG (see resolveKind). Storing that would make
@@ -106,33 +103,17 @@ export async function POST(req: NextRequest) {
   // type derived from the extension we settled on.
   const contentType = file.type || (ext === "pdf" ? "application/pdf" : "application/acad");
 
-  const { error: uploadErr } = await service.storage
-    .from("media-private")
-    .upload(storage_path, bytes, { contentType, upsert: false });
-  if (uploadErr) return NextResponse.json({ error: uploadErr.message }, { status: 500 });
-
-  // Best-effort compression, matching the project route: a conversion failure
-  // leaves webp_path NULL and the original is served, so a bad EXIF header
-  // degrades quality instead of failing the send.
-  //
-  // Images only. A PDF or DWG has no derivative — sharp would throw on both,
-  // and a "thumbnail" of a drawing is not what the recipient wants anyway.
-  let webp_path: string | null = null;
-  if (kind === "image") {
-    try {
-    const webpBytes = await sharp(bytes)
-      .rotate()
-      .resize({ width: 1600, withoutEnlargement: true })
-      .webp({ quality: 78 })
-      .toBuffer();
-    const candidate = `chat/${conversation_id}/webp/${crypto.randomUUID()}.webp`;
-    const { error: webpErr } = await service.storage
-      .from("media-private")
-      .upload(candidate, webpBytes, { contentType: "image/webp", upsert: false });
-    if (!webpErr) webp_path = candidate;
-    } catch {
-      // Intentionally swallowed — see above.
-    }
+  // Images only get a webp. A PDF or DWG has no derivative — sharp would throw
+  // on both, and a "thumbnail" of a drawing is not what the recipient wants.
+  let original: StoredFile;
+  let webp: StoredFile | null = null;
+  try {
+    const label = mediaLabel(file.name.replace(/\.[^.]*$/, "") || "Chat file");
+    original = await storeFile({ folder: "Chat", label, ext, mimeType: contentType, bytes });
+    if (kind === "image") webp = await storeWebp({ folder: "Chat", label, bytes });
+  } catch (err) {
+    console.error("Drive upload failed", err);
+    return NextResponse.json({ error: "Could not save the file to Google Drive" }, { status: 502 });
   }
 
   const { data, error } = await service
@@ -140,9 +121,9 @@ export async function POST(req: NextRequest) {
     .insert({
       tenant_id,
       uploaded_by: user.id,
-      bucket: "media-private",
-      storage_path,
-      webp_path,
+      bucket: DRIVE_BUCKET,
+      storage_path: original.path,
+      webp_path: webp?.path ?? null,
       // Never file.type: it is "" for a DWG on some browsers, and the download
       // route hands this straight to the viewer as the Content-Type.
       mime_type: contentType,
@@ -156,11 +137,8 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    // Orphaned objects would otherwise accumulate in a private bucket nobody
-    // lists.
-    await service.storage
-      .from("media-private")
-      .remove(webp_path ? [storage_path, webp_path] : [storage_path]);
+    // Orphaned files would otherwise accumulate in a folder nobody lists.
+    await discardFiles([original, webp]);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 

@@ -1,5 +1,26 @@
 # PROJECT_STATE.md
-(Updated: 2026-11-06 — KPI remarks (migration 129 applied), profile leave card, sticky top bar)
+(Updated: 2026-12-30 — egress outage; files move to Google Drive)
+
+### Egress outage: all files move to Google Drive (2026-12-30)
+- **Outage:** Supabase project `zwitlufnifkxpzwfpaty` answers `402 exceed_egress_quota` (free plan, 5 GB). Same
+  cause as 2026-11-23: every page view minted a new signed URL, so photos were downloaded again each time
+  (8,131 storage reads since 23 Nov). The caching fix from November was never committed or deployed.
+- **Database:** moved to `ublmccrdvnnootfylfho` (`TDS-App`, TareDesignStudio Org, Mumbai) with `scripts/copy-database.sh`.
+  It has no storage buckets on purpose. Migration 131 applied; **130 is still not applied** (run
+  `scripts/migrate.ts` only once it is wanted). `hsgetpednslqecfcnlyz` is paused.
+- **Now:** site images, chat files and voice notes upload to Drive (`lib/media/store.ts`, `lib/drive/client.ts`)
+  and are served by `/api/media/drive/…` (`lib/media/url.ts`): signed URL, one week of CDN cache, no Supabase
+  call. The app makes its own `ArchitectOS Media/<project>` folders; a project's linked folder is tried first.
+- **Removed:** `lib/drive/sync.ts`, the Drive retry route and button, and the prune that deleted `media_assets`
+  rows beyond the 15 newest per kind.
+- `PresenceCard` made about 82% of all REST requests. It now polls every 5 minutes instead of 2, and only in the
+  copy that is on screen in a visible tab.
+- **Scripts:** `scripts/copy-database.sh` (whole DB into a new empty Supabase project; rehearsed locally, 71 tables
+  match) and `scripts/media-to-drive.ts` (moves files, safe to re-run).
+- **Files:** the 344 referenced files in the old project `hsgetpednslqecfcnlyz` are backed up in `backups/media/`.
+  The 330 uploaded after 23 Nov are locked in `zwitlufnifkxpzwfpaty` until its quota resets or it is upgraded.
+- **Google token:** the current refresh token is dead (`invalid_grant`). The OAuth consent screen must be
+  "In production"; tokens issued in "Testing" expire after 7 days.
 
 ### KPI remarks + Edit KPI fix + profile/top bar (2026-11-06, migration 129 applied)
 - **Performance leaderboard:** Revenue column → **Remarks**. Popover (`RemarksPopover` in
@@ -2155,7 +2176,7 @@ Pending (Phase 4 "done means" gates not yet verified against live DB):
 ## Key File Locations
 | What | Path |
 |------|------|
-| Supabase project ref | `hsgetpednslqecfcnlyz` |
+| Supabase project ref | `ublmccrdvnnootfylfho` |
 | Brand tokens | `app/globals.css` |
 | Capability list | `lib/auth/capabilities.ts` |
 | DB migrations | `supabase/migrations/` |

@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { headers } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
+import { mediaUrl } from '@/lib/media/url'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -369,16 +370,9 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
 
   // Sign storage URLs server-side
   if (Array.isArray(data.images) && data.images.length > 0) {
-    const signed = await Promise.all(
-      (data.images as unknown as Array<{ id: string; storage_path: string; bucket: string; kind: string; taken_at: string }>).map(async (img) => {
-        if (img.bucket === 'media-customer-public') {
-          const { data: pub } = supabase.storage.from(img.bucket).getPublicUrl(img.storage_path)
-          return { id: img.id, url: pub.publicUrl, kind: img.kind, taken_at: img.taken_at }
-        }
-        const { data: s } = await supabase.storage.from(img.bucket).createSignedUrl(img.storage_path, 600)
-        return { id: img.id, url: s?.signedUrl ?? null, kind: img.kind, taken_at: img.taken_at }
-      })
-    )
+    const signed = (data.images as unknown as Array<{ id: string; storage_path: string; bucket: string; kind: string; taken_at: string }>).map((img) => (
+      { id: img.id, url: mediaUrl(img.bucket, img.storage_path), kind: img.kind, taken_at: img.taken_at }
+    ))
     ;(data as unknown as { images: typeof signed }).images = signed
   }
 

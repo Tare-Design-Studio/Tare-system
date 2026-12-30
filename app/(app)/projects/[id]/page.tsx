@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { mediaUrl } from "@/lib/media/url";
 import { serverNowMs } from "@/lib/serverNow";
 import { Chip } from "@/components/atoms";
 import EditProjectModal from "./EditProjectModal";
@@ -99,9 +100,6 @@ type Ctx = { params: Promise<{ id: string }> };
 export default async function ProjectDetailPage({ params }: Ctx) {
   const { id } = await params;
   const supabase = await createClient();
-  // Private storage buckets have no SELECT policy for the authenticated role —
-  // sign URLs with the service client (the page already enforces row-level access).
-  const storageClient = createServiceClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -188,14 +186,14 @@ export default async function ProjectDetailPage({ params }: Ctx) {
       .from("updates")
       .select(`id, update_type, body, created_at, edited_at, author_id,
         users:author_id (id, full_name, role),
-        media_assets:media_assets!linked_update_id (id, storage_path, bucket, drive_sync_status)`)
+        media_assets:media_assets!linked_update_id (id, storage_path, webp_path, bucket, drive_sync_status)`)
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(50),
 
     supabase
       .from("media_assets")
-      .select("id, storage_path, bucket, kind, created_at")
+      .select("id, storage_path, webp_path, bucket, kind, created_at")
       .eq("project_id", id)
       .in("kind", ["site_image", "drawing"])
       .order("created_at", { ascending: false })
@@ -235,24 +233,19 @@ export default async function ProjectDetailPage({ params }: Ctx) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const paymentRecords = (paymentRecordsRes.data ?? []) as any[];
   // Updates with signed image URLs for the Team Stream
-  const projectUpdates = await Promise.all(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ((updatesRes.data ?? []) as any[]).map(async (u) => {
+  const projectUpdates = // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ((updatesRes.data ?? []) as any[]).map((u) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const assets: any[] = u.media_assets ?? [];
-      const images = await Promise.all(
-        assets.map(async (a) => {
-          const { data: signed } = await storageClient.storage
-            .from(a.bucket)
-            .createSignedUrl(a.storage_path, 600);
-          return { id: a.id, url: signed?.signedUrl ?? null, drive_sync_status: a.drive_sync_status };
-        })
-      );
+      const images = assets.map((a) => ({
+        id: a.id,
+        url: mediaUrl(a.bucket, a.webp_path ?? a.storage_path),
+        drive_sync_status: a.drive_sync_status,
+      }));
       const { media_assets, ...rest } = u;
       void media_assets;
-      return { ...rest, entry_kind: "update" as const, images: images.filter((i) => i.url) };
-    })
-  );
+      return { ...rest, entry_kind: "update" as const, images };
+    });
 
   // Project-linked tasks join the same stream, newest first. Work in progress
   // shows as a pending entry; once the task closes, the same row becomes its
@@ -282,19 +275,13 @@ export default async function ProjectDetailPage({ params }: Ctx) {
   // Latest Files — site_image (site engineers) vs drawing (team members), signed
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mediaAssets = (mediaRes.data ?? []) as any[];
-  const signMedia = async (kind: string) =>
-    Promise.all(
-      mediaAssets
-        .filter((m) => m.kind === kind)
-        .slice(0, 8)
-        .map(async (m) => {
-          const { data: signed } = await storageClient.storage
-            .from(m.bucket)
-            .createSignedUrl(m.storage_path, 600);
-          return { id: m.id as string, url: signed?.signedUrl ?? null };
-        })
-    );
-  const [siteImages, drawingImages] = await Promise.all([signMedia("site_image"), signMedia("drawing")]);
+  const signMedia = (kind: string) =>
+    mediaAssets
+      .filter((m) => m.kind === kind)
+      .slice(0, 8)
+      .map((m) => ({ id: m.id as string, url: mediaUrl(m.bucket, m.webp_path ?? m.storage_path) }));
+  const siteImages = signMedia("site_image");
+  const drawingImages = signMedia("drawing");
   const siteImageCount = mediaAssets.filter((m) => m.kind === "site_image").length;
   const drawingCount = mediaAssets.filter((m) => m.kind === "drawing").length;
 

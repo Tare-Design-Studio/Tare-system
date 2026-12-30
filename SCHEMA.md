@@ -1,5 +1,13 @@
 # SCHEMA.md
-(Updated: 2026-11-06)
+(Updated: 2026-12-30)
+
+### 131 · Uploaded files live in Google Drive (applied 2026-12-30)
+- `media_assets_bucket_check` now allows `drive` as well as the two old bucket names.
+- `bucket = 'drive'` means `storage_path` / `webp_path` hold `<drive file id>/<uuid>.<ext>` (same in
+  `chat_attachments`, which has no bucket CHECK). `owner_broadcasts.voice_path` =
+  `broadcasts/<tenant>/<drive file id>/<uuid>.<ext>`.
+- `/api/media` serves only `drive` rows. Rows still on an old bucket show no image until
+  `scripts/media-to-drive.ts` moves them.
 
 ### 129 · KPI remarks — manual ± points (applied 2026-11-06)
 **`kpi_remarks`** (`id, tenant_id, user_id, period_month, points numeric(6,2), grade, note, created_by, created_at`).
@@ -606,7 +614,7 @@ since 020 and its GENERATED `is_clean` column has always been false — the cust
 `is_clean = true` filter passes nothing on its own and works only because those queries also carry
 `visible_to_customer`. Chat's signing route refuses `infected` and `quarantined` (a reachable
 operator hold) rather than requiring `clean`, which would block every image ever uploaded. The real
-control on a chat image is the private bucket, the 30-minute signed URL, and participant-only RLS.
+control on a chat image is participant-only RLS on who gets its signed URL (valid up to 2 weeks since 131).
 **Tighten the route to require `clean` the day a scanner exists.**
 
 ### Migrations 107–111 — Bridge becomes a chat: DMs, per-conversation reads, attachments (applied 2026-08-31)
@@ -1236,8 +1244,8 @@ Uploaded files (site images, drawings, receipts). All uploads start `scan_status
 | id | uuid | PK |
 | tenant_id | uuid | |
 | project_id | uuid | NOT NULL → projects |
-| storage_path | text | Supabase Storage key |
-| bucket | text | media-private / media-customer-public |
+| storage_path | text | `<drive file id>/<uuid>.<ext>` when bucket = drive; else old Supabase Storage key |
+| bucket | text | drive (131) / media-private / media-customer-public |
 | kind | text | site_image / drawing / receipt / document |
 | uploaded_by | uuid | → users |
 | scan_status | text | pending / clean / infected / error |

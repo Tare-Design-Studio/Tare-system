@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
+import { mediaUrl } from "@/lib/media/url";
 
 // Signs a chat image for viewing.
 //
-// The service client is required to mint a signed URL for the private bucket
-// (the anon key cannot — that is the bug the /c/[hash] portal still has), so
-// authorization happens first, through the caller's own client: RLS on
+// mediaUrl() signs whatever it is given, so authorization happens first,
+// through the caller's own client: RLS on
 // chat_attachments admits the row only to its uploader or to someone who can
 // read a message carrying it.
 
@@ -33,14 +32,14 @@ export async function GET(_req: Request, { params }: Ctx) {
   // This refuses the two states that mean "do not serve this" — 'infected' for
   // a future scanner, 'quarantined' for an operator pulling a specific file by
   // hand. It deliberately does NOT require 'clean': that would block every
-  // image ever uploaded. The real control on a chat image is that it lives in a
-  // private bucket behind a 30-minute signed URL, readable only by the
-  // conversation's participants.
+  // image ever uploaded. The real control on a chat image is that its signed
+  // URL is handed only to the conversation's participants. That URL stays valid
+  // for up to two weeks and may be cached for one, so quarantining a file stops
+  // new links but not one already opened.
   if (a.scan_status === "infected" || a.scan_status === "quarantined") {
     return NextResponse.json({ error: "Unavailable" }, { status: 403 });
   }
 
-  const service = createServiceClient();
   // Images serve the webp derivative when one exists. A document has no
   // derivative, so this falls through to the original for PDF and DWG (117).
   const path = a.webp_path ?? a.storage_path;
@@ -54,11 +53,5 @@ export async function GET(_req: Request, { params }: Ctx) {
   // classify a drawing as a picture and drop the filename.
   const storedExt = a.storage_path.split(".").pop()?.toLowerCase() ?? "";
   const isDoc = storedExt === "pdf" || storedExt === "dwg";
-  const { data, error } = await service.storage
-    .from(a.bucket)
-    .createSignedUrl(path, 60 * 30,
-      isDoc && a.file_name ? { download: a.file_name } : undefined);
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ url: data.signedUrl, file_name: a.file_name, mime_type: a.mime_type });
+  return NextResponse.json({ url: mediaUrl(a.bucket, path, isDoc ? a.file_name ?? "" : ""), file_name: a.file_name, mime_type: a.mime_type });
 }

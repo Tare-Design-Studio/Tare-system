@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { mediaUrl } from "@/lib/media/url";
 
 const CAPABILITY = "images:select_for_customer";
-const SIGNED_URL_TTL = 60 * 60; // 1 hour — the admin grid is a working session
 
 const PatchSchema = z.object({
   asset_id: z.string().uuid(),
@@ -59,14 +59,11 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const rows = await Promise.all((assets ?? []).map(async (a) => {
+  const rows = (assets ?? []).map((a) => {
     // Prefer the webp derivative; fall back to the original when conversion
     // never happened (pre-existing uploads) or failed.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const path = ((a as any).webp_path as string | null) ?? a.storage_path;
-    const { data: signed } = await service.storage
-      .from(a.bucket)
-      .createSignedUrl(path, SIGNED_URL_TTL);
     return {
       id: a.id,
       project_id: a.project_id,
@@ -77,9 +74,9 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       visible_to_customer: (a as any).visible_to_customer as boolean,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       customer_caption: ((a as any).customer_caption as string | null) ?? null,
-      url: signed?.signedUrl ?? null,
+      url: mediaUrl(a.bucket, path),
     };
-  }));
+  });
 
   return NextResponse.json({ data: rows });
 }

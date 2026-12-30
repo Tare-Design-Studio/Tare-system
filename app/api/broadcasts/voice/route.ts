@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { discardFiles, mediaLabel, storeFile, type StoredFile } from "@/lib/media/store";
+import { DRIVE_BUCKET, mediaUrl } from "@/lib/media/url";
 
 const MAX_SECONDS = 60;
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB — ample for 60s of compressed speech
@@ -53,13 +55,17 @@ export async function POST(req: NextRequest) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const service = createServiceClient() as any;
   const ext = EXT[file.type] ?? "webm";
-  const storage_path = `broadcasts/${profile.tenant_id}/${crypto.randomUUID()}.${ext}`;
   const bytes = new Uint8Array(await file.arrayBuffer());
 
-  const { error: uploadErr } = await service.storage
-    .from("media-private")
-    .upload(storage_path, bytes, { contentType: file.type, upsert: false });
-  if (uploadErr) return NextResponse.json({ error: uploadErr.message }, { status: 500 });
+  let stored: StoredFile;
+  try {
+    stored = await storeFile({
+      folder: "Voice notes", label: mediaLabel("Broadcast"), ext, mimeType: file.type, bytes,
+    });
+  } catch (err) {
+    console.error("Drive upload failed", err);
+    return NextResponse.json({ error: "Could not save the voice note to Google Drive" }, { status: 502 });
+  }
 
   const { data, error } = await service
     .from("owner_broadcasts")
@@ -67,15 +73,16 @@ export async function POST(req: NextRequest) {
       tenant_id: profile.tenant_id,
       author_id: user.id,
       body: body.trim(),
-      voice_path: storage_path,
+      // Tenant prefix is what the GET below authorises on; the rest is the Drive path.
+      voice_path: `broadcasts/${profile.tenant_id}/${stored.path}`,
       voice_duration_s: durationS,
     })
     .select()
     .single();
 
   if (error) {
-    // Do not leave an orphaned object in storage if the row insert failed.
-    await service.storage.from("media-private").remove([storage_path]);
+    // Do not leave an orphaned file in Drive if the row insert failed.
+    await discardFiles([stored]);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
@@ -111,12 +118,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const service = createServiceClient() as any;
-  const { data, error } = await service.storage
-    .from("media-private")
-    .createSignedUrl(path, 600);
+  // The part after the prefix names a Drive file, and mediaUrl() signs any file
+  // it is given. Only sign paths that belong to a broadcast of this tenant, or
+  // a member could renew a link to any file whose ID they have seen.
+  const { data: row } = await createServiceClient()
+    .from("owner_broadcasts")
+    .select("id")
+    .eq("tenant_id", profile.tenant_id)
+    .eq("voice_path", path)
+    .limit(1)
+    .maybeSingle();
+  if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ url: data.signedUrl });
+  return NextResponse.json({ url: mediaUrl(DRIVE_BUCKET, path.slice(`broadcasts/${profile.tenant_id}/`.length)) });
 }

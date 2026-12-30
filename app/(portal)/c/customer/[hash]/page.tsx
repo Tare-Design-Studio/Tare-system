@@ -4,7 +4,7 @@ import NameGate from "./NameGate";
 import { notFound } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
+import { mediaUrl } from "@/lib/media/url";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Customer Portal — ArchitectOS" };
@@ -208,33 +208,17 @@ export default async function CustomerPortalPage({
     );
   }
 
-  // media-private is not a public bucket and the portal caller is anon, which
-  // cannot mint signed URLs — so signing runs through the service client. The
-  // hash in the URL is the only thing that got us here, and the RPC already
+  // The hash in the URL is the only thing that got us here, and the RPC already
   // resolved it to this customer, so only their own curated images are signed.
+  // Prefer the compressed derivative; /api/media shrinks originals on the fly.
   const rawImages: PortalImage[] = Array.isArray(summary.images) ? summary.images : [];
-  let images: SignedImage[] = [];
-  if (rawImages.length > 0) {
-    const service = createServiceClient();
-    images = await Promise.all(
-      rawImages.map(async (img) => {
-        // Prefer the compressed derivative; fall back to the original for
-        // anything uploaded before webp conversion existed.
-        const path = img.webp_path ?? img.storage_path;
-        const { data: signed } = await service.storage
-          .from(img.bucket)
-          .createSignedUrl(path, 3600);
-        return {
-          id: img.id,
-          url: signed?.signedUrl ?? null,
-          kind: img.kind,
-          caption: img.caption,
-          taken_at: img.taken_at,
-        };
-      })
-    );
-    images = images.filter((i) => i.url !== null);
-  }
+  const images: SignedImage[] = rawImages.map((img) => ({
+    id: img.id,
+    url: mediaUrl(img.bucket, img.webp_path ?? img.storage_path),
+    kind: img.kind,
+    caption: img.caption,
+    taken_at: img.taken_at,
+  }));
 
   const updates: ClientUpdate[] = Array.isArray(summary.updates) ? summary.updates : [];
   const visits: Visit[] = Array.isArray(summary.visits) ? summary.visits : [];

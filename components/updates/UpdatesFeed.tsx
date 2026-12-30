@@ -33,57 +33,21 @@ function fmt(d: string) {
   });
 }
 
-// Thumbnail with a "Retry Drive sync" overlay when the Drive push failed.
 export function FeedImageTile({
-  img, projectId, size = 96,
-}: { img: FeedImage; projectId?: string; size?: number }) {
-  const [status, setStatus] = useState(img.drive_sync_status);
-  const [busy, setBusy] = useState(false);
-
-  async function retry(e: React.MouseEvent) {
-    e.preventDefault();
-    if (busy || !projectId) return;
-    setBusy(true);
-    const res = await fetch(`/api/projects/${projectId}/updates/images/${img.id}/retry`, {
-      method: "POST",
-    });
-    setBusy(false);
-    if (res.ok) {
-      const json = await res.json().catch(() => null);
-      setStatus(json?.data?.status ?? "synced");
-    }
-  }
-
-  const failed = status === "failed";
-
+  img, size = 96,
+}: { img: FeedImage; size?: number }) {
   return (
     <a href={img.url ?? "#"} target="_blank" rel="noreferrer" style={{ position: "relative", display: "block" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={img.url ?? ""}
         alt="site update"
+        loading="lazy"
         style={{
           width: size, height: size, objectFit: "cover", borderRadius: 10,
           border: "1px solid var(--color-line)",
-          opacity: failed ? 0.55 : 1,
         }}
       />
-      {failed && projectId && (
-        <button
-          className="shape-free"
-          onClick={retry}
-          disabled={busy}
-          style={{
-            position: "absolute", inset: 0, display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center", gap: 2,
-            background: "rgba(0,0,0,0.5)", color: "#FFF", borderRadius: 10,
-            border: "none", cursor: busy ? "default" : "pointer",
-            fontSize: 10, fontWeight: 600, textAlign: "center", padding: 4,
-          }}
-        >
-          {busy ? "Syncing…" : "⟳ Retry Drive sync"}
-        </button>
-      )}
     </a>
   );
 }
@@ -228,7 +192,7 @@ export function UpdatesFeed({ updates, emptyText = "No updates yet.", projectId,
             {imgs.length > 0 && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: u.body ? 8 : 0 }}>
                 {imgs.map((img) => (
-                  <FeedImageTile key={img.id} img={img} projectId={projectId} />
+                  <FeedImageTile key={img.id} img={img} />
                 ))}
               </div>
             )}

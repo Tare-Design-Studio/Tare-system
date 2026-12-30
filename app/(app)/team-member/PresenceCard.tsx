@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 
 // Who is at work today (client request #4). Green = checked in right now,
 // amber = came in and left, blue = approved leave, red = no check-in yet.
@@ -50,7 +50,10 @@ function fmtTime(iso: string | null) {
   return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 }
 
+const REFRESH_MS = 5 * 60_000;
+
 export default function PresenceCard() {
+  const cardRef = useRef<HTMLDivElement>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,14 +71,29 @@ export default function PresenceCard() {
       }
     }
 
-    load();
-    // Presence changes through the day; refresh while the tab is open.
-    const t = setInterval(load, 120000);
-    return () => { cancelled = true; clearInterval(t); };
+    // This poll was four out of five database requests, so it runs only for a
+    // card that is on screen: not in a background tab, and not in the desktop
+    // or phone copy of the page that CSS is hiding.
+    let last = 0;
+    function refresh() {
+      if (document.hidden || !cardRef.current?.offsetParent) return;
+      if (Date.now() - last < REFRESH_MS) return;
+      last = Date.now();
+      load();
+    }
+
+    refresh();
+    const t = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
 
   return (
-    <div style={C}>
+    <div ref={cardRef} style={C}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 4 }}>
         <h3 className="font-serif" style={{ fontSize: 20, margin: 0 }}>Who&rsquo;s in today</h3>
         {board && (
