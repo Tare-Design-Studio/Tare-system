@@ -21,10 +21,11 @@
   The 330 uploaded after 23 Nov are locked in `zwitlufnifkxpzwfpaty` until its quota resets or it is upgraded.
 - **Google Drive account:** `projectandsitemanagement.tds@gmail.com` (user's decision 2026-12-30; signing in as
   `taredesignstudio.works@gmail.com` kept returning this account). Token is in `.env` and Vercel production.
-- **⚠️ Token expires 2027-01-06.** The OAuth client is in Google Cloud project 676856912746, still in "Testing", and
-  neither Tare account can open its settings. Either its owner publishes the app and we sign in once more, or we make
-  a new client in a project owned by the tds account. The `drive.file` scope only sees files made by the same Cloud
-  project, so with a new client every file must be copied again while the old token still works.
+- **Google login does not expire weekly any more.** The OAuth client is a "Personal" Desktop app in Google Cloud project
+  555046465480 (`civic-depth-519309-c8`), owned by the tds account; only that account can sign in. All 344 files were
+  copied from the old client (676856912746, "Testing", 7-day tokens), because the `drive.file` scope only sees files
+  made by the same Cloud project. **Never change the OAuth client without copying the files again.** Old copies sit in
+  the Drive folder `ArchitectOS Media OLD COPY (not used)`.
 - **Locked files:** 330 files from after 23 Nov are only in `zwitlufnifkxpzwfpaty`. Once it is unblocked run
   `scripts/media-to-drive.ts --source .env.tds-live-2026-12`. Do not delete that project before then.
 
