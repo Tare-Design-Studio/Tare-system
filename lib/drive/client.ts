@@ -66,7 +66,8 @@ function getDrive(): drive_v3.Drive {
   const auth = makeOAuthClient();
   auth.setCredentials({ refresh_token: unquote(refreshToken) });
 
-  cached = google.drive({ version: "v3", auth });
+  // Without a limit, one stalled request leaves an upload hanging for good.
+  cached = google.drive({ version: "v3", auth, timeout: 30_000 });
   return cached;
 }
 

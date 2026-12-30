@@ -19,8 +19,14 @@
   match) and `scripts/media-to-drive.ts` (moves files, safe to re-run).
 - **Files:** the 344 referenced files in the old project `hsgetpednslqecfcnlyz` are backed up in `backups/media/`.
   The 330 uploaded after 23 Nov are locked in `zwitlufnifkxpzwfpaty` until its quota resets or it is upgraded.
-- **Google token:** the current refresh token is dead (`invalid_grant`). The OAuth consent screen must be
-  "In production"; tokens issued in "Testing" expire after 7 days.
+- **Google Drive account:** `projectandsitemanagement.tds@gmail.com` (user's decision 2026-12-30; signing in as
+  `taredesignstudio.works@gmail.com` kept returning this account). Token is in `.env` and Vercel production.
+- **⚠️ Token expires 2027-01-06.** The OAuth client is in Google Cloud project 676856912746, still in "Testing", and
+  neither Tare account can open its settings. Either its owner publishes the app and we sign in once more, or we make
+  a new client in a project owned by the tds account. The `drive.file` scope only sees files made by the same Cloud
+  project, so with a new client every file must be copied again while the old token still works.
+- **Locked files:** 330 files from after 23 Nov are only in `zwitlufnifkxpzwfpaty`. Once it is unblocked run
+  `scripts/media-to-drive.ts --source .env.tds-live-2026-12`. Do not delete that project before then.
 
 ### KPI remarks + Edit KPI fix + profile/top bar (2026-11-06, migration 129 applied)
 - **Performance leaderboard:** Revenue column → **Remarks**. Popover (`RemarksPopover` in
